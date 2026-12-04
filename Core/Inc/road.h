@@ -17,6 +17,7 @@ void road_1(void);
 void road_2(void);
 uint8_t Road_R2ReversePending(void);
 void Road_CancelR2Reverse(void);
+/* R2 fast path covers both confirmation and the active pickup sequence. */
 uint8_t Road_R2PickupPending(void);
 void Road_CancelR2Pickup(void);
 void road_3(void);

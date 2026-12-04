@@ -32,11 +32,18 @@ typedef enum {
 typedef struct {
     uint32_t r1_entered_at_ms;
     uint32_t r2_reverse_started_at_ms;
+    uint32_t r2_confirm_started_at_cycles;
+    uint32_t r2_confirm_duration_cycles;
+    uint32_t r2_confirm_clock_hz;
+    uint32_t r2_confirm_witness_tick_ms;
+    uint32_t r2_confirm_witness_cycles;
     uint32_t r3_cross_stopped_at_ms;
     uint8_t r1_entry_recorded;
     uint8_t r2_entry_reverse_consumed;
     uint8_t r2_entry_reverse_pending;
     uint8_t r2_pickup_pending;
+    uint8_t r2_pickup_confirm_pending;
+    uint8_t r2_confirm_witness_valid;
     Road3CrossWait r3_cross_wait;
     uint8_t r5_has_valid_echo;
 } MissionContext;
@@ -78,6 +85,8 @@ void road_1(void)
 }
 
 #define R2_ENTRY_REVERSE_MS 1000U
+#define R2_PICKUP_CONFIRM_US 100000U
+#define MICROSECONDS_PER_SECOND 1000000U
 
 uint8_t Road_R2ReversePending(void)
 {
@@ -92,11 +101,12 @@ void Road_CancelR2Reverse(void)
 
 uint8_t Road_R2PickupPending(void)
 {
-    return s_mission.r2_pickup_pending;
+    return s_mission.r2_pickup_confirm_pending != 0U || s_mission.r2_pickup_pending != 0U;
 }
 
 void Road_CancelR2Pickup(void)
 {
+    s_mission.r2_pickup_confirm_pending = 0U;
     if (s_mission.r2_pickup_pending == 0U) return;
     s_mission.r2_pickup_pending = 0U;
     (void)Servo_PickupCancel();
@@ -117,12 +127,76 @@ static void road2_tick_pickup(void)
         Motor_GetStopReason() == MOTOR_STOP_NONE) road = 3;
 }
 
+static uint8_t road2_confirm_counter_enabled(void)
+{
+    return (CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) != 0U &&
+           (DWT->CTRL & (DWT_CTRL_NOCYCCNT_Msk | DWT_CTRL_CYCCNTENA_Msk)) ==
+               DWT_CTRL_CYCCNTENA_Msk;
+}
+
+static uint8_t road2_prepare_confirm_clock(uint32_t clock_hz)
+{
+    const uint32_t cycles_per_us = clock_hz / MICROSECONDS_PER_SECOND;
+    if (cycles_per_us == 0U || clock_hz % MICROSECONDS_PER_SECOND != 0U ||
+        cycles_per_us > UINT32_MAX / R2_PICKUP_CONFIRM_US) return 0U;
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    if ((DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) != 0U) return 0U;
+    /* Delay_us uses the same counter; don't reset its shared count. */
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    return road2_confirm_counter_enabled();
+}
+
+static void road2_finish_pickup_confirmation(void)
+{
+    if (Motor_PollOperatorStop() != 0U ||
+        Motor_GetStopReason() != MOTOR_STOP_NONE || track_pickup_center() == 0U) return;
+    s_mission.r2_pickup_pending = Servo_PickupStart() == SERVO_PICKUP_RUNNING;
+}
+
+static void road2_confirm_clock_fault(void)
+{
+    s_mission.r2_pickup_confirm_pending = 0U;
+    Motor_LatchStop(MOTOR_STOP_FAULT);
+}
+
+static void road2_tick_pickup_confirmation(void)
+{
+    if (SystemCoreClock != s_mission.r2_confirm_clock_hz ||
+        road2_confirm_counter_enabled() == 0U) {
+        road2_confirm_clock_fault();
+        return;
+    }
+
+    const uint32_t tick_ms = HAL_GetTick();
+    const uint32_t cycles = DWT->CYCCNT;
+    /* A SysTick interrupt between reads would make the witness ambiguous. */
+    if (HAL_GetTick() != tick_ms) return;
+    if (s_mission.r2_confirm_witness_valid != 0U &&
+        (uint32_t)(tick_ms - s_mission.r2_confirm_witness_tick_ms) != 0U &&
+        cycles == s_mission.r2_confirm_witness_cycles) {
+        road2_confirm_clock_fault();
+        return;
+    }
+    s_mission.r2_confirm_witness_tick_ms = tick_ms;
+    s_mission.r2_confirm_witness_cycles = cycles;
+    s_mission.r2_confirm_witness_valid = 1U;
+
+    if ((uint32_t)(cycles - s_mission.r2_confirm_started_at_cycles) <
+        s_mission.r2_confirm_duration_cycles) return;
+    s_mission.r2_pickup_confirm_pending = 0U;
+    road2_finish_pickup_confirmation();
+}
+
 // 第二段：进入时倒车一次。两次姿态判断失败都只继续寻找。
 void road_2(void)
 {
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
     if (s_mission.r2_pickup_pending != 0U) {
         road2_tick_pickup();
+        return;
+    }
+    if (s_mission.r2_pickup_confirm_pending != 0U) {
+        road2_tick_pickup_confirmation();
         return;
     }
     if (s_mission.r2_entry_reverse_consumed == 0U) {
@@ -145,10 +219,23 @@ void road_2(void)
     if (Motor_GetStopReason() != MOTOR_STOP_NONE ||
         Left_Irtracking_Get2() != 0 || Right_Irtracking_Get2() != 0 ||
         track_pickup_center() == 0U) return;
-    Delay_ms(100);
-    if (Motor_GetStopReason() != MOTOR_STOP_NONE || track_pickup_center() == 0U) return;
-
-    s_mission.r2_pickup_pending = Servo_PickupStart() == SERVO_PICKUP_RUNNING;
+    if (Motor_PollOperatorStop() != 0U ||
+        Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    const uint32_t clock_hz = SystemCoreClock;
+    if (road2_prepare_confirm_clock(clock_hz) == 0U) {
+        road2_confirm_clock_fault();
+        return;
+    }
+    s_mission.r2_confirm_clock_hz = clock_hz;
+    s_mission.r2_confirm_duration_cycles =
+        (clock_hz / MICROSECONDS_PER_SECOND) * R2_PICKUP_CONFIRM_US;
+    const uint32_t tick_ms = HAL_GetTick();
+    const uint32_t cycles = DWT->CYCCNT;
+    s_mission.r2_confirm_started_at_cycles = cycles;
+    s_mission.r2_confirm_witness_tick_ms = tick_ms;
+    s_mission.r2_confirm_witness_cycles = cycles;
+    s_mission.r2_confirm_witness_valid = HAL_GetTick() == tick_ms;
+    s_mission.r2_pickup_confirm_pending = 1U;
 }
 
 typedef struct {
