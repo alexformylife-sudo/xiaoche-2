@@ -26,9 +26,11 @@ extern int Vplace;     //视觉确定位置(1~6)，收到有效视觉帧后更�
 typedef struct {
     uint32_t r1_entered_at_ms;
     uint32_t r2_reverse_started_at_ms;
+    uint32_t r3_cross_stopped_at_ms;
     uint8_t r1_entry_recorded;
     uint8_t r2_entry_reverse_consumed;
     uint8_t r2_entry_reverse_pending;
+    uint8_t r3_cross_confirmation_pending;
     uint8_t r5_has_valid_echo;
 } MissionContext;
 
@@ -153,56 +155,56 @@ static void road3_run_placement(const PlacementProfile *profile)
     Delay_ms(profile->return_turn_ms);
 }
 
+#define R3_CROSS_CONFIRM_MS 100U
+
+uint8_t Road_R3CrossPending(void)
+{
+    return s_mission.r3_cross_confirmation_pending;
+}
+
+void Road_CancelR3Cross(void)
+{
+    s_mission.r3_cross_confirmation_pending = 0U;
+}
+
 //路段三 放置物块
 void road_3(void)
 {
-	int target;
-	if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-	if (block != 1U) {
-		/* No verified rejoin point: do not report a completed placement. */
-		Motor_LatchStop(MOTOR_STOP_PLACEMENT);
-		return;
-	}
-	running();
-	if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-	if (block == 1)
-	{
-		if (Left_Irtracking_Get3() == 0 && Left_Irtracking_Get2() == 0 &&
-		    Left_Irtracking_Get1() == 0 && Mid_Irtracking_Get0() == 0 &&
-		    Right_Irtracking_Get1() == 0 && Right_Irtracking_Get2() == 0 &&
-		    Right_Irtracking_Get3() == 0)
-		{
-			Motor_Stop();
-			Delay_ms(100);
-			if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-			if (Left_Irtracking_Get3() == 0 && Left_Irtracking_Get2() == 0 &&
-			    Left_Irtracking_Get1() == 0 && Mid_Irtracking_Get0() == 0 &&
-			    Right_Irtracking_Get1() == 0 && Right_Irtracking_Get2() == 0 &&
-			    Right_Irtracking_Get3() == 0)
-			{
-				Motor_Stop();
-				Delay_ms(20);
-				if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-				target = Vplace;
-				g_placement_used_fallback = (target < 1 || target > 6);
-				if (g_placement_used_fallback != 0U) target = 3;
-				road3_run_placement(&k_placement_profiles[target - 1]);
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    if (s_mission.r3_cross_confirmation_pending != 0U) {
+        if ((uint32_t)(HAL_GetTick() - s_mission.r3_cross_stopped_at_ms)
+            < R3_CROSS_CONFIRM_MS) return;
+        s_mission.r3_cross_confirmation_pending = 0U;
+        if (Motor_GetStopReason() != MOTOR_STOP_NONE || track_all() == 0U) return;
+        Motor_Stop();
+        Delay_ms(20);
+        if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+        int target = Vplace;
+        g_placement_used_fallback = (target < 1 || target > 6);
+        if (g_placement_used_fallback != 0U) target = 3;
+        road3_run_placement(&k_placement_profiles[target - 1]);
+    } else {
+        if (block != 1U) {
+            /* No verified rejoin point: do not report a completed placement. */
+            Motor_LatchStop(MOTOR_STOP_PLACEMENT);
+            return;
+        }
+        running();
+        if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+        if (block == 1U) {
+            if (track_all() == 0U) return;
+            Motor_Stop();
+            /* Keep the former delay's first stop check before yielding. */
+            if (Motor_PollOperatorStop() != 0U) return;
+            s_mission.r3_cross_stopped_at_ms = HAL_GetTick();
+            s_mission.r3_cross_confirmation_pending = 1U;
+            return;
+        }
+    }
 
-			}
-			else
-			{
-				return;  /* cross not stable: stay in the placement-search stage */
-			}
-		}
-		else
-		{
-			return;      /* cross not seen: continue following on next dispatch */
-		}
-	}
-	if (Motor_GetStopReason() == MOTOR_STOP_NONE && block == 0U)
-	{
-		road = 4;   /* sequence done; no independent physical-success sensor */
-	}
+    if (Motor_GetStopReason() == MOTOR_STOP_NONE && block == 0U) {
+        road = 4;   /* sequence done; no independent physical-success sensor */
+    }
 }
 
 //路段四 到超声波

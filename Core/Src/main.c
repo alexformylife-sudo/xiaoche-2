@@ -330,6 +330,7 @@ int main(void)
       {
           Motor_Stop();
           Road_CancelR2Reverse();
+          Road_CancelR3Cross();
           continue;
       }
 
@@ -342,10 +343,15 @@ int main(void)
 	  continue;
 #endif
 
-      /* 倒车等待期间仅推进该动作，保留到期当轮先拾取检测、下轮才恢复通信/显示。 */
-      if (Road_R2ReversePending() != 0U)
+      /* 等待到期当轮优先执行传感器复检，下轮才恢复通信和显示。 */
+      if (road == 2U && Road_R2ReversePending() != 0U)
       {
           road_2();
+          continue;
+      }
+      if (road == 3U && Road_R3CrossPending() != 0U)
+      {
+          road_3();
           continue;
       }
 
