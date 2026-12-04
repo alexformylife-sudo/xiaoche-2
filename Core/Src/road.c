@@ -24,7 +24,15 @@ extern int test;
 extern int Vplace;     //视觉确定位置(1~6)，收到有效视觉帧后更新
 
 
-/* A mission starts once after boot. Stop/finish/fault require explicit reset. */
+typedef struct {
+    uint32_t r1_entered_at_ms;
+    uint8_t r1_entry_recorded;
+    uint8_t r2_entry_reverse_done;
+    uint8_t r5_has_valid_echo;
+} MissionContext;
+
+/* 保留原单轮生命周期：首次进入后记录，真正的新一轮仍从复位开始。 */
+static MissionContext s_mission;
 volatile uint8_t g_placement_used_fallback;
 
 static uint8_t track_all(void)
@@ -44,16 +52,14 @@ static uint8_t track_pickup_center(void)
 // 第一段：保留已经使用的 20 秒兼容门限。
 void road_1(void)
 {
-    static uint8_t entered;
-    static uint32_t entered_at;
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-    if (entered == 0U) {
-        entered_at = HAL_GetTick();
-        entered = 1U;
+    if (s_mission.r1_entry_recorded == 0U) {
+        s_mission.r1_entered_at_ms = HAL_GetTick();
+        s_mission.r1_entry_recorded = 1U;
     }
     running();
     if (Motor_GetStopReason() == MOTOR_STOP_NONE &&
-        (uint32_t)(HAL_GetTick() - entered_at) > 20000U) {
+        (uint32_t)(HAL_GetTick() - s_mission.r1_entered_at_ms) > 20000U) {
         Motor_Stop();
         road = 2;
     }
@@ -62,10 +68,9 @@ void road_1(void)
 // 第二段：进入时倒车一次。两次姿态判断失败都只继续寻找。
 void road_2(void)
 {
-    static uint8_t reversed_on_entry;
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-    if (reversed_on_entry == 0U) {
-        reversed_on_entry = 1U;
+    if (s_mission.r2_entry_reverse_done == 0U) {
+        s_mission.r2_entry_reverse_done = 1U;
         Motor_SetSpeed1(-10);
         Motor_SetSpeed2(-10);
         Delay_ms(1000);
@@ -259,7 +264,6 @@ void road_4(void)
 //路段5 超声波
 void road_5(void)
 {
-    static uint8_t entered_with_valid_echo;
     uint8_t no_line;
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
     no_line = Left_Irtracking_Get1() == 1 && Right_Irtracking_Get1() == 1 &&
@@ -267,11 +271,11 @@ void road_5(void)
               Left_Irtracking_Get3() == 1 && Right_Irtracking_Get3() == 1 &&
               Mid_Irtracking_Get0() == 1;
     if (no_line != 0U) {
-        if (sonic_road() != 0U) entered_with_valid_echo = 1U;
+        if (sonic_road() != 0U) s_mission.r5_has_valid_echo = 1U;
     } else {
         running();
-        if (entered_with_valid_echo != 0U && Motor_GetStopReason() == MOTOR_STOP_NONE) {
-            entered_with_valid_echo = 0U;
+        if (s_mission.r5_has_valid_echo != 0U && Motor_GetStopReason() == MOTOR_STOP_NONE) {
+            s_mission.r5_has_valid_echo = 0U;
             road = 6;
         }
     }
