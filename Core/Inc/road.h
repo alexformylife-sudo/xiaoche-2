@@ -27,6 +27,8 @@ void road_4(void);
 void road_5(void);
 void road_6(void);
 void road_7(void);
+uint8_t Road_R7FinishPending(void);
+void Road_CancelR7Finish(void);
 
 extern volatile uint8_t g_placement_used_fallback;
 

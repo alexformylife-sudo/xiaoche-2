@@ -30,20 +30,26 @@ typedef enum {
 } Road3CrossWait;
 
 typedef struct {
+    uint32_t started_at_cycles;
+    uint32_t duration_cycles;
+    uint32_t clock_hz;
+    uint32_t witness_tick_ms;
+    uint32_t witness_cycles;
+    uint8_t witness_valid;
+} MarkerConfirmationClock;
+
+typedef struct {
+    MarkerConfirmationClock r2_pickup_clock;
+    MarkerConfirmationClock r7_finish_clock;
     uint32_t r1_entered_at_ms;
     uint32_t r2_reverse_started_at_ms;
-    uint32_t r2_confirm_started_at_cycles;
-    uint32_t r2_confirm_duration_cycles;
-    uint32_t r2_confirm_clock_hz;
-    uint32_t r2_confirm_witness_tick_ms;
-    uint32_t r2_confirm_witness_cycles;
     uint32_t r3_cross_stopped_at_ms;
     uint8_t r1_entry_recorded;
     uint8_t r2_entry_reverse_consumed;
     uint8_t r2_entry_reverse_pending;
     uint8_t r2_pickup_pending;
     uint8_t r2_pickup_confirm_pending;
-    uint8_t r2_confirm_witness_valid;
+    uint8_t r7_finish_pending;
     Road3CrossWait r3_cross_wait;
     uint8_t r5_has_valid_echo;
 } MissionContext;
@@ -85,7 +91,7 @@ void road_1(void)
 }
 
 #define R2_ENTRY_REVERSE_MS 1000U
-#define R2_PICKUP_CONFIRM_US 100000U
+#define MARKER_CONFIRM_US 100000U
 #define MICROSECONDS_PER_SECOND 1000000U
 
 uint8_t Road_R2ReversePending(void)
@@ -127,23 +133,67 @@ static void road2_tick_pickup(void)
         Motor_GetStopReason() == MOTOR_STOP_NONE) road = 3;
 }
 
-static uint8_t road2_confirm_counter_enabled(void)
+static uint8_t marker_counter_enabled(void)
 {
     return (CoreDebug->DEMCR & CoreDebug_DEMCR_TRCENA_Msk) != 0U &&
            (DWT->CTRL & (DWT_CTRL_NOCYCCNT_Msk | DWT_CTRL_CYCCNTENA_Msk)) ==
                DWT_CTRL_CYCCNTENA_Msk;
 }
 
-static uint8_t road2_prepare_confirm_clock(uint32_t clock_hz)
+static uint8_t marker_prepare_clock(uint32_t clock_hz)
 {
     const uint32_t cycles_per_us = clock_hz / MICROSECONDS_PER_SECOND;
     if (cycles_per_us == 0U || clock_hz % MICROSECONDS_PER_SECOND != 0U ||
-        cycles_per_us > UINT32_MAX / R2_PICKUP_CONFIRM_US) return 0U;
+        cycles_per_us > UINT32_MAX / MARKER_CONFIRM_US) return 0U;
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     if ((DWT->CTRL & DWT_CTRL_NOCYCCNT_Msk) != 0U) return 0U;
     /* Delay_us uses the same counter; don't reset its shared count. */
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-    return road2_confirm_counter_enabled();
+    return marker_counter_enabled();
+}
+
+typedef enum {
+    MARKER_WAITING,
+    MARKER_ELAPSED,
+    MARKER_CLOCK_FAULT
+} MarkerClockStatus;
+
+static uint8_t marker_clock_start(MarkerConfirmationClock *timer)
+{
+    const uint32_t clock_hz = SystemCoreClock;
+    if (marker_prepare_clock(clock_hz) == 0U) return 0U;
+
+    timer->clock_hz = clock_hz;
+    timer->duration_cycles =
+        (clock_hz / MICROSECONDS_PER_SECOND) * MARKER_CONFIRM_US;
+    const uint32_t tick_ms = HAL_GetTick();
+    const uint32_t cycles = DWT->CYCCNT;
+    timer->started_at_cycles = cycles;
+    timer->witness_tick_ms = tick_ms;
+    timer->witness_cycles = cycles;
+    timer->witness_valid = HAL_GetTick() == tick_ms;
+    return 1U;
+}
+
+static MarkerClockStatus marker_clock_status(MarkerConfirmationClock *timer)
+{
+    if (SystemCoreClock != timer->clock_hz ||
+        marker_counter_enabled() == 0U) return MARKER_CLOCK_FAULT;
+
+    const uint32_t tick_ms = HAL_GetTick();
+    const uint32_t cycles = DWT->CYCCNT;
+    /* A SysTick interrupt between reads would make the witness ambiguous. */
+    if (HAL_GetTick() != tick_ms) return MARKER_WAITING;
+    if (timer->witness_valid != 0U &&
+        (uint32_t)(tick_ms - timer->witness_tick_ms) != 0U &&
+        cycles == timer->witness_cycles) return MARKER_CLOCK_FAULT;
+    timer->witness_tick_ms = tick_ms;
+    timer->witness_cycles = cycles;
+    timer->witness_valid = 1U;
+
+    if ((uint32_t)(cycles - timer->started_at_cycles) < timer->duration_cycles)
+        return MARKER_WAITING;
+    return MARKER_ELAPSED;
 }
 
 static void road2_finish_pickup_confirmation(void)
@@ -153,37 +203,15 @@ static void road2_finish_pickup_confirmation(void)
     s_mission.r2_pickup_pending = Servo_PickupStart() == SERVO_PICKUP_RUNNING;
 }
 
-static void road2_confirm_clock_fault(void)
-{
-    s_mission.r2_pickup_confirm_pending = 0U;
-    Motor_LatchStop(MOTOR_STOP_FAULT);
-}
-
 static void road2_tick_pickup_confirmation(void)
 {
-    if (SystemCoreClock != s_mission.r2_confirm_clock_hz ||
-        road2_confirm_counter_enabled() == 0U) {
-        road2_confirm_clock_fault();
-        return;
-    }
-
-    const uint32_t tick_ms = HAL_GetTick();
-    const uint32_t cycles = DWT->CYCCNT;
-    /* A SysTick interrupt between reads would make the witness ambiguous. */
-    if (HAL_GetTick() != tick_ms) return;
-    if (s_mission.r2_confirm_witness_valid != 0U &&
-        (uint32_t)(tick_ms - s_mission.r2_confirm_witness_tick_ms) != 0U &&
-        cycles == s_mission.r2_confirm_witness_cycles) {
-        road2_confirm_clock_fault();
-        return;
-    }
-    s_mission.r2_confirm_witness_tick_ms = tick_ms;
-    s_mission.r2_confirm_witness_cycles = cycles;
-    s_mission.r2_confirm_witness_valid = 1U;
-
-    if ((uint32_t)(cycles - s_mission.r2_confirm_started_at_cycles) <
-        s_mission.r2_confirm_duration_cycles) return;
+    const MarkerClockStatus status = marker_clock_status(&s_mission.r2_pickup_clock);
+    if (status == MARKER_WAITING) return;
     s_mission.r2_pickup_confirm_pending = 0U;
+    if (status == MARKER_CLOCK_FAULT) {
+        Motor_LatchStop(MOTOR_STOP_FAULT);
+        return;
+    }
     road2_finish_pickup_confirmation();
 }
 
@@ -221,20 +249,11 @@ void road_2(void)
         track_pickup_center() == 0U) return;
     if (Motor_PollOperatorStop() != 0U ||
         Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-    const uint32_t clock_hz = SystemCoreClock;
-    if (road2_prepare_confirm_clock(clock_hz) == 0U) {
-        road2_confirm_clock_fault();
+    if (marker_clock_start(&s_mission.r2_pickup_clock) == 0U) {
+        s_mission.r2_pickup_confirm_pending = 0U;
+        Motor_LatchStop(MOTOR_STOP_FAULT);
         return;
     }
-    s_mission.r2_confirm_clock_hz = clock_hz;
-    s_mission.r2_confirm_duration_cycles =
-        (clock_hz / MICROSECONDS_PER_SECOND) * R2_PICKUP_CONFIRM_US;
-    const uint32_t tick_ms = HAL_GetTick();
-    const uint32_t cycles = DWT->CYCCNT;
-    s_mission.r2_confirm_started_at_cycles = cycles;
-    s_mission.r2_confirm_witness_tick_ms = tick_ms;
-    s_mission.r2_confirm_witness_cycles = cycles;
-    s_mission.r2_confirm_witness_valid = HAL_GetTick() == tick_ms;
     s_mission.r2_pickup_confirm_pending = 1U;
 }
 
@@ -401,18 +420,46 @@ void road_6(void)
 	    	  }
 }
 
-//路段八 停止
+uint8_t Road_R7FinishPending(void)
+{
+    return s_mission.r7_finish_pending;
+}
+
+void Road_CancelR7Finish(void)
+{
+    s_mission.r7_finish_pending = 0U;
+}
+
+//路段七 停止
 void road_7(void)
 {
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-    running();
-    if (Motor_GetStopReason() == MOTOR_STOP_NONE && track_all() != 0U) {
-        Delay_ms(100);
-        if (Motor_GetStopReason() == MOTOR_STOP_NONE && track_all() != 0U) {
-            /* The same finish marker now produces a persistent, terminal stop. */
-            Motor_LatchStop(MOTOR_STOP_FINISH);
+    if (s_mission.r7_finish_pending != 0U) {
+        const MarkerClockStatus status = marker_clock_status(&s_mission.r7_finish_clock);
+        if (status == MARKER_WAITING) return;
+        s_mission.r7_finish_pending = 0U;
+        if (status == MARKER_CLOCK_FAULT) {
+            Motor_LatchStop(MOTOR_STOP_FAULT);
+            return;
         }
+        if (Motor_PollOperatorStop() != 0U ||
+            Motor_GetStopReason() != MOTOR_STOP_NONE || track_all() == 0U) return;
+        /* A stop observed during the final IR sample takes precedence over finish. */
+        if (Motor_PollOperatorStop() == 0U &&
+            Motor_GetStopReason() == MOTOR_STOP_NONE) Motor_LatchStop(MOTOR_STOP_FINISH);
+        return;
     }
+
+    running();
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE || track_all() == 0U) return;
+    if (Motor_PollOperatorStop() != 0U ||
+        Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    /* Confirm while holding the last signed wheel outputs. */
+    if (marker_clock_start(&s_mission.r7_finish_clock) == 0U) {
+        Motor_LatchStop(MOTOR_STOP_FAULT);
+        return;
+    }
+    s_mission.r7_finish_pending = 1U;
 }
 
 /*

@@ -332,6 +332,7 @@ int main(void)
           Road_CancelR2Reverse();
           Road_CancelR2Pickup();
           Road_CancelR3Cross();
+          Road_CancelR7Finish();
           continue;
       }
 
@@ -353,6 +354,11 @@ int main(void)
       if (road == 3U && Road_R3CrossPending() != 0U)
       {
           road_3();
+          continue;
+      }
+      if (road == 7U && Road_R7FinishPending() != 0U)
+      {
+          road_7();
           continue;
       }
 
