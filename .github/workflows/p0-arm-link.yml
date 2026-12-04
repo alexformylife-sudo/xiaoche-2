@@ -1,0 +1,27 @@
+name: Isolated Cortex-M3 P0 link check
+on:
+  push:
+    branches: [ci/xiaoche2-arm-p0]
+permissions:
+  contents: read
+jobs:
+  arm-link:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install pinned Ubuntu ARM toolchain
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y             'gcc-arm-none-eabi=15:13.2.rel1-2'             'libnewlib-arm-none-eabi=4.4.0.20231231-2'             'libnewlib-dev=4.4.0.20231231-2'             'binutils-arm-none-eabi=2.42-1ubuntu1+23'
+          dpkg-query -W gcc-arm-none-eabi libnewlib-arm-none-eabi libnewlib-dev binutils-arm-none-eabi
+      - name: Build the immutable P0 firmware baseline
+        shell: bash
+        run: |
+          git clone --no-checkout https://github.com/alexformylife-sudo/xiaoche-2.git "$RUNNER_TEMP/xiaoche-source"
+          cd "$RUNNER_TEMP/xiaoche-source"
+          git show "$GITHUB_SHA:engineering/compile-full-arm.sh" > "$RUNNER_TEMP/compile-full-arm.sh"
+          git checkout --detach eeabe6647b93fd3e644ee7297089d63c6c5ebae7
+          test "$(git rev-parse HEAD^{tree})" = eaf2a5f83f6640d82a31dd63877c893517e880eb
+          bash "$RUNNER_TEMP/compile-full-arm.sh" "$PWD" "$RUNNER_TEMP/xiaoche-arm"
+          sha256sum "$RUNNER_TEMP/xiaoche-arm/firmware.map"
