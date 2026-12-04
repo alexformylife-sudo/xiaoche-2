@@ -23,6 +23,12 @@ extern int test;
 extern int Vplace;     //视觉确定位置(1~6)，收到有效视觉帧后更新
 
 
+typedef enum {
+    R3_CROSS_IDLE = 0,
+    R3_CROSS_WAIT_CONFIRM,
+    R3_CROSS_WAIT_SETTLE
+} Road3CrossWait;
+
 typedef struct {
     uint32_t r1_entered_at_ms;
     uint32_t r2_reverse_started_at_ms;
@@ -30,7 +36,7 @@ typedef struct {
     uint8_t r1_entry_recorded;
     uint8_t r2_entry_reverse_consumed;
     uint8_t r2_entry_reverse_pending;
-    uint8_t r3_cross_confirmation_pending;
+    Road3CrossWait r3_cross_wait;
     uint8_t r5_has_valid_echo;
 } MissionContext;
 
@@ -156,28 +162,37 @@ static void road3_run_placement(const PlacementProfile *profile)
 }
 
 #define R3_CROSS_CONFIRM_MS 100U
+#define R3_CROSS_SETTLE_MS 20U
 
 uint8_t Road_R3CrossPending(void)
 {
-    return s_mission.r3_cross_confirmation_pending;
+    return s_mission.r3_cross_wait != R3_CROSS_IDLE;
 }
 
 void Road_CancelR3Cross(void)
 {
-    s_mission.r3_cross_confirmation_pending = 0U;
+    s_mission.r3_cross_wait = R3_CROSS_IDLE;
 }
 
 //路段三 放置物块
 void road_3(void)
 {
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-    if (s_mission.r3_cross_confirmation_pending != 0U) {
+    if (s_mission.r3_cross_wait == R3_CROSS_WAIT_CONFIRM) {
         if ((uint32_t)(HAL_GetTick() - s_mission.r3_cross_stopped_at_ms)
             < R3_CROSS_CONFIRM_MS) return;
-        s_mission.r3_cross_confirmation_pending = 0U;
+        s_mission.r3_cross_wait = R3_CROSS_IDLE;
         if (Motor_GetStopReason() != MOTOR_STOP_NONE || track_all() == 0U) return;
         Motor_Stop();
-        Delay_ms(20);
+        if (Motor_PollOperatorStop() != 0U) return;
+        s_mission.r3_cross_stopped_at_ms = HAL_GetTick();
+        s_mission.r3_cross_wait = R3_CROSS_WAIT_SETTLE;
+        return;
+    }
+    if (s_mission.r3_cross_wait == R3_CROSS_WAIT_SETTLE) {
+        if ((uint32_t)(HAL_GetTick() - s_mission.r3_cross_stopped_at_ms)
+            < R3_CROSS_SETTLE_MS) return;
+        s_mission.r3_cross_wait = R3_CROSS_IDLE;
         if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
         int target = Vplace;
         g_placement_used_fallback = (target < 1 || target > 6);
@@ -197,7 +212,7 @@ void road_3(void)
             /* Keep the former delay's first stop check before yielding. */
             if (Motor_PollOperatorStop() != 0U) return;
             s_mission.r3_cross_stopped_at_ms = HAL_GetTick();
-            s_mission.r3_cross_confirmation_pending = 1U;
+            s_mission.r3_cross_wait = R3_CROSS_WAIT_CONFIRM;
             return;
         }
     }
