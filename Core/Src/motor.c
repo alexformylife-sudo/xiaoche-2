@@ -14,10 +14,70 @@
 #define MOTOR_PWM_MAX       100
 
 #include "PWM2.h"
+#include "motor.h"
+#include "Key.h"
 
 /* 供 OLED 显示：记录两轮最新速度（有符号，-100~100） */
 int8_t g_speed1 = 0;
 int8_t g_speed2 = 0;
+static volatile MotorStopReason s_stop_reason = MOTOR_STOP_DISARMED;
+static volatile uint8_t s_motor_ready;
+
+static void Motor_DisableOutputs(void)
+{
+    if (s_motor_ready == 0U) return;
+    TIM1->BDTR &= ~TIM_BDTR_MOE;
+    TIM1->CCER &= ~(TIM_CCER_CC1E | TIM_CCER_CC2E);
+    TIM1->CCR1 = 0U;
+    TIM1->CCR2 = 0U;
+}
+
+uint8_t Motor_Arm(void)
+{
+    if (s_motor_ready == 0U || s_stop_reason != MOTOR_STOP_DISARMED) return 0U;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    if (s_stop_reason != MOTOR_STOP_DISARMED) {
+        __set_PRIMASK(primask);
+        return 0U;
+    }
+    TIM1->CCER |= TIM_CCER_CC1E | TIM_CCER_CC2E;
+    TIM1->BDTR |= TIM_BDTR_MOE;
+    s_stop_reason = MOTOR_STOP_NONE;
+    __set_PRIMASK(primask);
+    return 1U;
+}
+
+void Motor_LatchStop(MotorStopReason reason)
+{
+    if (reason == MOTOR_STOP_NONE || reason == MOTOR_STOP_DISARMED) return;
+    if (s_stop_reason == MOTOR_STOP_NONE || reason == MOTOR_STOP_FAULT) {
+        s_stop_reason = reason;
+    }
+    g_speed1 = 0;
+    g_speed2 = 0;
+    Motor_DisableOutputs();
+}
+
+MotorStopReason Motor_GetStopReason(void)
+{
+    return s_stop_reason;
+}
+
+uint8_t Motor_PollOperatorStop(void)
+{
+    if (s_stop_reason == MOTOR_STOP_NONE && Key_ControlPressed() != 0U) {
+        Motor_LatchStop(MOTOR_STOP_OPERATOR);
+    }
+    return s_stop_reason == MOTOR_STOP_OPERATOR;
+}
+
+static int8_t Motor_Clamp(int8_t speed)
+{
+    if (speed > MOTOR_PWM_MAX) return MOTOR_PWM_MAX;
+    if (speed < -MOTOR_PWM_MAX) return -MOTOR_PWM_MAX;
+    return speed;
+}
 
 /*
  * Motor.c —— 直流电机驱动（TB6612）
@@ -41,6 +101,8 @@ void Motor_Init(void)
 	HAL_GPIO_Init(GPIOB, &GPIO_InitStructure);
 
 	PWM2_Init();		/*初始化电机底层PWM（TIM1 CH1/CH2）*/
+	s_motor_ready = 1U;
+	Motor_DisableOutputs();
 }
 
 /**
@@ -49,6 +111,8 @@ void Motor_Init(void)
   */
 void Motor_SetSpeed1(int8_t Speed)
 {
+	if (Motor_PollOperatorStop() != 0U || s_stop_reason != MOTOR_STOP_NONE) return;
+	Speed = Motor_Clamp(Speed);
 	g_speed1 = Speed;
 	if (Speed >= 0)
 	{
@@ -70,6 +134,8 @@ void Motor_SetSpeed1(int8_t Speed)
   */
 void Motor_SetSpeed2(int8_t Speed)
 {
+	if (Motor_PollOperatorStop() != 0U || s_stop_reason != MOTOR_STOP_NONE) return;
+	Speed = Motor_Clamp(Speed);
 	g_speed2 = Speed;
 	if (Speed >= 0)
 	{

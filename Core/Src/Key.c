@@ -22,6 +22,13 @@ void Key_Init(void)
 	HAL_GPIO_Init(GPIOB, &GPIO_InitStructure);
 }
 
+/* PA11 and PA10 are the confirmed control keys; PB5 must not mask a stop. */
+uint8_t Key_ControlPressed(void)
+{
+    return (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_11) == GPIO_PIN_RESET ||
+            HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_10) == GPIO_PIN_RESET);
+}
+
 /* 非阻塞按键扫描：只在按键"按下的那一瞬间"返回一次键码，绝不死等松手。
    原因：原实现用 while(引脚==0) 死等松手，若某个按键引脚被外设长期拉低
    （如 PA10 接了串口/视觉），程序会永久卡死在这里，主循环后面的循迹全不执行。

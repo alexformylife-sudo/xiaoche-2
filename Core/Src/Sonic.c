@@ -90,7 +90,7 @@ static float Sonic_Measure(GPIO_TypeDef *trig_port, uint16_t trig_pin,
 	tick = HAL_GetTick();
 	while (HAL_GPIO_ReadPin(echo_port, echo_pin) == GPIO_PIN_RESET)
 	{
-		if (HAL_GetTick() - tick > 30) return SONIC_TIMEOUT_CM;
+		if (Motor_PollOperatorStop() != 0U || HAL_GetTick() - tick > 30) return SONIC_TIMEOUT_CM;
 	}
 	t0 = __HAL_TIM_GET_COUNTER(&htim4);		//记录回波开始时刻
 
@@ -98,7 +98,7 @@ static float Sonic_Measure(GPIO_TypeDef *trig_port, uint16_t trig_pin,
 	tick = HAL_GetTick();
 	while (HAL_GPIO_ReadPin(echo_port, echo_pin) == GPIO_PIN_SET)
 	{
-		if (HAL_GetTick() - tick > 30) return SONIC_TIMEOUT_CM;
+		if (Motor_PollOperatorStop() != 0U || HAL_GetTick() - tick > 30) return SONIC_TIMEOUT_CM;
 	}
 	t1 = __HAL_TIM_GET_COUNTER(&htim4);		//记录回波结束时刻
 
@@ -126,27 +126,30 @@ float Sonic_GetValue2(void)
 
 
 
-void sonic_road(void)//超声波
+uint8_t sonic_road(void)
 {
-		if(Sonic_GetValue1() <= 5)
-		{
-			Motor_SetSpeed1(15);
-			Motor_SetSpeed2(0);
-			Delay_ms(300);
-
-		}
-		else if(Sonic_GetValue1() >= 10)
-		{
-			Motor_SetSpeed1(0);
-			Motor_SetSpeed2(15);
-			Delay_ms(300);
-		}
-		else
-		{
-			Motor_SetSpeed1(20);
-			Motor_SetSpeed2(20);
-		}
-
+    float distance;
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return 0U;
+    distance = Sonic_GetValue1(); /* one measurement per decision */
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return 0U;
+    if (distance <= 0.0f || distance == SONIC_TIMEOUT_CM) {
+        /* No verified safe wall-following fallback; stop rather than steering blind. */
+        Motor_LatchStop(MOTOR_STOP_ULTRASONIC);
+        return 0U;
+    }
+    if (distance <= 5.0f) {
+        Motor_SetSpeed1(15);
+        Motor_SetSpeed2(0);
+        Delay_ms(300);
+    } else if (distance >= 10.0f) {
+        Motor_SetSpeed1(0);
+        Motor_SetSpeed2(15);
+        Delay_ms(300);
+    } else {
+        Motor_SetSpeed1(20);
+        Motor_SetSpeed2(20);
+    }
+    return Motor_GetStopReason() == MOTOR_STOP_NONE;
 }
 /*
  * Sonic.c

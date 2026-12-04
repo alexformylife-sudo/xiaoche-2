@@ -15,7 +15,9 @@ void road_4(void);
 void road_5(void);
 void road_6(void);
 void road_7(void);
-void road_8(void);
+#include <stdint.h>
+
+extern volatile uint8_t g_placement_used_fallback;
 
 
 #endif /* INC_ROAD_H_ */

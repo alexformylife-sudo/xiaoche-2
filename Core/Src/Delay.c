@@ -7,6 +7,7 @@
 
 #include "stm32f1xx_hal.h"
 #include "Delay.h"
+#include "motor.h"
 
 /**
 * @brief  微秒级延时
@@ -31,6 +32,7 @@ void Delay_ms(uint32_t xms)
 {
 	while(xms--)
 	{
+		if (Motor_PollOperatorStop() != 0U) return;
 		Delay_us(1000);
 	}
 }
@@ -44,6 +46,7 @@ void Delay_s(uint32_t xs)
 {
 	while(xs--)
 	{
+		if (Motor_PollOperatorStop() != 0U) return;
 		Delay_ms(1000);
 	}
 }

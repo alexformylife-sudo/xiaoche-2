@@ -8,7 +8,23 @@
 #ifndef INC_MOTOR_H_
 #define INC_MOTOR_H_
 
+#include <stdint.h>
+
+typedef enum {
+    MOTOR_STOP_NONE = 0,
+    MOTOR_STOP_DISARMED,
+    MOTOR_STOP_OPERATOR,
+    MOTOR_STOP_FINISH,
+    MOTOR_STOP_FAULT,
+    MOTOR_STOP_ULTRASONIC,
+    MOTOR_STOP_PLACEMENT
+} MotorStopReason;
+
 void Motor_Init(void);
+uint8_t Motor_Arm(void);
+void Motor_LatchStop(MotorStopReason reason);
+MotorStopReason Motor_GetStopReason(void);
+uint8_t Motor_PollOperatorStop(void);
 void Motor_SetSpeed1(int8_t Speed);
 void Motor_SetSpeed2(int8_t Speed);
 void Motor_Stop(void);

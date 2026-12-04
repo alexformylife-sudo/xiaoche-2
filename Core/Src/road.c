@@ -4,8 +4,8 @@
 /* USER CODE BEGIN Includes */
 #include "stm32f1xx_hal.h"                  // Device header
 #include "Delay.h"
-#include "OLED.h"
-#include "Motor.h"
+#include "Oled.h"
+#include "motor.h"
 #include "Key.h"
 #include "Servo.h"
 #include "Irtracking.h"
@@ -24,64 +24,80 @@ extern int test;
 extern int Vplace;     //视觉确定位置(1~6)，收到有效视觉帧后更新
 
 
-//第一段 识别
+/* A mission starts once after boot. Stop/finish/fault require explicit reset. */
+volatile uint8_t g_placement_used_fallback;
+
+static uint8_t track_all(void)
+{
+    return Left_Irtracking_Get3() == 0 && Left_Irtracking_Get2() == 0 &&
+           Left_Irtracking_Get1() == 0 && Mid_Irtracking_Get0() == 0 &&
+           Right_Irtracking_Get1() == 0 && Right_Irtracking_Get2() == 0 &&
+           Right_Irtracking_Get3() == 0;
+}
+
+static uint8_t track_pickup_center(void)
+{
+    return Left_Irtracking_Get1() == 0 && Mid_Irtracking_Get0() == 0 &&
+           Right_Irtracking_Get1() == 0;
+}
+
+// 第一段：保留已经使用的 20 秒兼容门限。
 void road_1(void)
 {
-
-	 static uint32_t t_enter = 0;    /* 首次进入本段的时刻，用于时间门限 */
-	 running();
-	    /* 首次进入记时 */
-	    if (t_enter == 0U) t_enter = HAL_GetTick();
-
-
-	   if (HAL_GetTick() - t_enter > 20000U )
-	         {
-               Motor_Stop();
-	            road += 1;
-	        }
+    static uint8_t entered;
+    static uint32_t entered_at;
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    if (entered == 0U) {
+        entered_at = HAL_GetTick();
+        entered = 1U;
+    }
+    running();
+    if (Motor_GetStopReason() == MOTOR_STOP_NONE &&
+        (uint32_t)(HAL_GetTick() - entered_at) > 20000U) {
+        Motor_Stop();
+        road = 2;
+    }
 }
 
-
-//路段二  抓取物块
+// 第二段：进入时倒车一次。两次姿态判断失败都只继续寻找。
 void road_2(void)
 {
-	Motor_SetSpeed1(-10);
-	Motor_SetSpeed2(-10);
-	Delay_ms(1000);
-			  running();
-			  if(Left_Irtracking_Get2()==0 && Left_Irtracking_Get1()==0 && Mid_Irtracking_Get0()==0 && Right_Irtracking_Get1()==0&& Right_Irtracking_Get2()==0)
-			  {
-				  Delay_ms(100);
-				  if(Left_Irtracking_Get1()==0 && Mid_Irtracking_Get0()==0 && Right_Irtracking_Get1()==0)
-				  {
-					  block_get();
-					  if(block==1)
-					  			  {
-					  				  running();
-					  				  Servo_SetAngle2(69);
-					  	     	  }
-				  }
-			  }
-			  else
-			  {
-				  running();
-				  road+=1;
-				  return;
-			  }
+    static uint8_t reversed_on_entry;
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    if (reversed_on_entry == 0U) {
+        reversed_on_entry = 1U;
+        Motor_SetSpeed1(-10);
+        Motor_SetSpeed2(-10);
+        Delay_ms(1000);
+    }
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    running();
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE ||
+        Left_Irtracking_Get2() != 0 || Right_Irtracking_Get2() != 0 ||
+        track_pickup_center() == 0U) return;
+    Delay_ms(100);
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE || track_pickup_center() == 0U) return;
 
-			  if(block==1) road+=1;   /* 夹取完成才进入下一段 */
+    block_get();
+    if (Motor_GetStopReason() == MOTOR_STOP_NONE && block == 1) {
+        running();
+        Servo_SetAngle2(69);
+        if (Motor_GetStopReason() == MOTOR_STOP_NONE) road = 3;
+    }
 }
-
-
 
 //路段三 放置物块
 void road_3(void)
 {
-	running();
-	if (Vplace == 0)
-	{
-		Vplace = 3;   /* 视觉未给圈位时的兜底 */
+	int target;
+	if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+	if (block != 1U) {
+		/* No verified rejoin point: do not report a completed placement. */
+		Motor_LatchStop(MOTOR_STOP_PLACEMENT);
+		return;
 	}
+	running();
+	if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
 	if (block == 1)
 	{
 		if (Left_Irtracking_Get3() == 0 && Left_Irtracking_Get2() == 0 &&
@@ -91,6 +107,7 @@ void road_3(void)
 		{
 			Motor_Stop();
 			Delay_ms(100);
+			if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
 			if (Left_Irtracking_Get3() == 0 && Left_Irtracking_Get2() == 0 &&
 			    Left_Irtracking_Get1() == 0 && Mid_Irtracking_Get0() == 0 &&
 			    Right_Irtracking_Get1() == 0 && Right_Irtracking_Get2() == 0 &&
@@ -98,7 +115,11 @@ void road_3(void)
 			{
 				Motor_Stop();
 				Delay_ms(20);
-				if (Vplace == 1)
+				if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+				target = Vplace;
+				g_placement_used_fallback = (target < 1 || target > 6);
+				if (g_placement_used_fallback != 0U) target = 3;
+				if (target == 1)
 				{
 					Motor_SetSpeed1(-15);
 					Motor_SetSpeed2(15);
@@ -115,7 +136,7 @@ void road_3(void)
 					Motor_SetSpeed2(-15);
 					Delay_ms(300);
 				}
-				if (Vplace == 2)
+				if (target == 2)
 				{
 					Motor_SetSpeed1(-15);
 					Motor_SetSpeed2(15);
@@ -132,7 +153,7 @@ void road_3(void)
 					Motor_SetSpeed2(-15);
 					Delay_ms(150);
 				}
-				if (Vplace == 3)
+				if (target == 3)
 				{
 					Motor_SetSpeed1(-15);
 					Motor_SetSpeed2(15);
@@ -149,7 +170,7 @@ void road_3(void)
 					Motor_SetSpeed2(-15);
 					Delay_ms(50);
 				}
-				if (Vplace == 4)
+				if (target == 4)
 				{
 					Motor_SetSpeed1(15);
 					Motor_SetSpeed2(-15);
@@ -166,7 +187,7 @@ void road_3(void)
 					Motor_SetSpeed2(15);
 					Delay_ms(300);
 				}
-				if (Vplace == 5)
+				if (target == 5)
 				{
 					Motor_SetSpeed1(15);
 					Motor_SetSpeed2(-15);
@@ -183,7 +204,7 @@ void road_3(void)
 					Motor_SetSpeed2(15);
 					Delay_ms(200);
 				}
-				if (Vplace == 6)
+				if (target == 6)
 				{
 					Motor_SetSpeed1(15);
 					Motor_SetSpeed2(-15);
@@ -204,28 +225,17 @@ void road_3(void)
 			}
 			else
 			{
-				running();
-				road+=1;
-				return;
+				return;  /* cross not stable: stay in the placement-search stage */
 			}
-
 		}
 		else
 		{
-			running();
-			road+=1;
-			return;
+			return;      /* cross not seen: continue following on next dispatch */
 		}
 	}
-	else
+	if (Motor_GetStopReason() == MOTOR_STOP_NONE && block == 0U)
 	{
-		running();
-		road+=1;
-	    return;
-	}
-	if (block == 0)
-	{
-		road += 1;   /* 物块释放完成才进入下一段 */
+		road = 4;   /* sequence done; no independent physical-success sensor */
 	}
 }
 
@@ -249,27 +259,28 @@ void road_4(void)
 //路段5 超声波
 void road_5(void)
 {
-	 /* 0=压线，1=未压线；全 1 表示进入无黑线超声波区 */
-	    	  uint8_t no_line = (Left_Irtracking_Get1() == 1 && Right_Irtracking_Get1() == 1 &&
-	    	                     Left_Irtracking_Get2() == 1 && Right_Irtracking_Get2() == 1 &&
-	    	                     Left_Irtracking_Get3() == 1 && Right_Irtracking_Get3() == 1 &&
-	    	                     Mid_Irtracking_Get0() == 1);
-	    	  if(no_line)
-	    	  {
-	    		  sonic_road();      /* 无黑线：靠超声波循墙 */
-	    	  }
-	    	  else
-	    	  {
-	    		  Motor_SetSpeed1(20);
-	    		  Motor_SetSpeed2(20);
-	    		  running();         /* 重新看到黑线，恢复循迹 */
-	    		  road+=1;           /* 黑线恢复才离开超声波段 */
-	    	  }
+    static uint8_t entered_with_valid_echo;
+    uint8_t no_line;
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    no_line = Left_Irtracking_Get1() == 1 && Right_Irtracking_Get1() == 1 &&
+              Left_Irtracking_Get2() == 1 && Right_Irtracking_Get2() == 1 &&
+              Left_Irtracking_Get3() == 1 && Right_Irtracking_Get3() == 1 &&
+              Mid_Irtracking_Get0() == 1;
+    if (no_line != 0U) {
+        if (sonic_road() != 0U) entered_with_valid_echo = 1U;
+    } else {
+        running();
+        if (entered_with_valid_echo != 0U && Motor_GetStopReason() == MOTOR_STOP_NONE) {
+            entered_with_valid_echo = 0U;
+            road = 6;
+        }
+    }
 }
 
 //路段六 锐角转弯
 void road_6(void)
 {
+	 if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
 	 running();
 	    	  //两个锐角弯
 	    	  if(Left_Irtracking_Get1()==0 && Mid_Irtracking_Get0()==0 && Right_Irtracking_Get1()==0 && Right_Irtracking_Get2()==1 &&Right_Irtracking_Get3()==0)
@@ -290,32 +301,23 @@ void road_6(void)
 	    		  Motor_SetSpeed1(15);
 	    		  Motor_SetSpeed2(-10);
 	    		  Delay_ms(150);
-	    		  road+=1;   /* 完成转弯、回到主线后进入终点段 */
+			if (Motor_GetStopReason() == MOTOR_STOP_NONE) road += 1;
 	    	  }
 }
 
 //路段八 停止
 void road_7(void)
 {
-	running();
-	    	  if(Left_Irtracking_Get3()==0 && Left_Irtracking_Get2()==0 && Left_Irtracking_Get1()==0 && Mid_Irtracking_Get0()==0 && Right_Irtracking_Get1()==0 && Right_Irtracking_Get2()==0 && Right_Irtracking_Get3()==0 )
-	    	  {
-	    		 Delay_ms(100);
-	    		 if(Left_Irtracking_Get3()==0 && Left_Irtracking_Get2()==0 && Left_Irtracking_Get1()==0 && Mid_Irtracking_Get0()==0 && Right_Irtracking_Get1()==0 && Right_Irtracking_Get2()==0 && Right_Irtracking_Get3()==0 )
-	    		    {
-	    			 Motor_SetSpeed1(5);
-	    			 Motor_SetSpeed2(5);
-	    		    }
-	          if(Left_Irtracking_Get3()==0 && Left_Irtracking_Get2()==0 && Left_Irtracking_Get1()==0 && Mid_Irtracking_Get0()==0 && Right_Irtracking_Get1()==0 && Right_Irtracking_Get2()==0 && Right_Irtracking_Get3()==0 )
-	    	  {
-	    			Motor_Stop();
-	    	   }
-	    	  }
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    running();
+    if (Motor_GetStopReason() == MOTOR_STOP_NONE && track_all() != 0U) {
+        Delay_ms(100);
+        if (Motor_GetStopReason() == MOTOR_STOP_NONE && track_all() != 0U) {
+            /* The same finish marker now produces a persistent, terminal stop. */
+            Motor_LatchStop(MOTOR_STOP_FINISH);
+        }
+    }
 }
-
-
-
-
 
 /*
  * road.c

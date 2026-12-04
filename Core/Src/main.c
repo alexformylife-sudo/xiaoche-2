@@ -43,9 +43,9 @@
 
 #include "Delay.h"
 
-#include "OLED.h"
+#include "Oled.h"
 
-#include "Motor.h"
+#include "motor.h"
 
 #include "Key.h"
 
@@ -149,7 +149,7 @@ uint8_t block = 0; 	//判断物块是否被抓取，未抓取置0，抓取置1
 
 uint8_t road = 1;   //判断在第几路段
 
-uint8_t stop = 1;   //总控开关：1=停止（上电默认），按 PA11 后置 0 才启动运行
+uint8_t stop = 1;   // 诊断：非 MOTOR_STOP_NONE 时停止；终态只有复位开新轮
 
 int test=0;
 
@@ -290,23 +290,49 @@ int main(void)
   while (1)
   {
 	  g_flow = 1;                       /* 诊断：进了 while */
-	  /* PA11 总控：按一下切换 运行/停止（复用 KeyNum、stop 及现有函数） */
-	  KeyNum = Key_GetNum();			// 读取按键（PA11 返回键码 1）
-	  g_key = KeyNum;                    /* 诊断：读到的键码 */
-	  g_flow = 2;                       /* 诊断：按键读完 */
-
-
-	  if (KeyNum == 1)					// PA11 按下
-	  {
-		  stop = !stop;					// 翻转运行状态
-		  g_flow = 3;                   /* 诊断：按键翻转了 stop */
-	  }
-	  g_stop = stop;                    /* 诊断：stop 当前值 */
-	  if (stop)							// 停止中：停电机并跳过本轮路段逻辑
-	  {
-		  Motor_Stop();
-		  continue;
-	  }
+      g_flow = 2;
+      if (Motor_GetStopReason() == MOTOR_STOP_DISARMED)
+      {
+          /* Observe an initial stable release first; held-at-boot input never starts. */
+          static uint8_t start_phase;
+          static uint8_t release_timing;
+          static uint32_t released_at;
+          const uint8_t pressed = Key_ControlPressed();
+          const uint32_t now = HAL_GetTick();
+          KeyNum = 0U;
+          if (pressed != 0U) {
+              release_timing = 0U;
+              if (start_phase == 1U) start_phase = 2U;
+          } else {
+              if (release_timing == 0U) {
+                  released_at = now;
+                  release_timing = 1U;
+              }
+              if ((uint32_t)(now - released_at) >= 20U) {
+                  if (start_phase == 0U) start_phase = 1U;
+                  else if (start_phase == 2U && Motor_Arm() != 0U) {
+                      KeyNum = 1U;
+                      g_flow = 3;
+                  }
+              }
+          }
+      }
+      else if (Motor_PollOperatorStop() != 0U)
+      {
+          KeyNum = 1U;
+      }
+      else
+      {
+          KeyNum = 0U;
+      }
+      g_key = KeyNum;
+      stop = (Motor_GetStopReason() != MOTOR_STOP_NONE);
+      g_stop = stop;
+      if (stop != 0U)
+      {
+          Motor_Stop();
+          continue;
+      }
 
 #if SHARP_TURN_TEST
 	  /* 锐角转弯整段单独测试：临时改成强制差速，绕开 running() 和姿态判据。
@@ -898,6 +924,7 @@ void Error_Handler(void)
 
   /* User can add his own implementation to report the HAL error return state */
 
+  Motor_LatchStop(MOTOR_STOP_FAULT);
   __disable_irq();
 
   while (1)
