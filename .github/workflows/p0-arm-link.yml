@@ -21,6 +21,7 @@ jobs:
           git clone --no-checkout https://github.com/alexformylife-sudo/xiaoche-2.git "$RUNNER_TEMP/xiaoche-source"
           cd "$RUNNER_TEMP/xiaoche-source"
           git show "$GITHUB_SHA:engineering/compile-full-arm.sh" > "$RUNNER_TEMP/compile-full-arm.sh"
+          echo "51fae279abac50084048b03968642339dfbd75c60a9a551481cb3763c83820b2  $RUNNER_TEMP/compile-full-arm.sh" | sha256sum -c -
           git checkout --detach eeabe6647b93fd3e644ee7297089d63c6c5ebae7
           test "$(git rev-parse HEAD^{tree})" = eaf2a5f83f6640d82a31dd63877c893517e880eb
           bash "$RUNNER_TEMP/compile-full-arm.sh" "$PWD" "$RUNNER_TEMP/xiaoche-arm"
