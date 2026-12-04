@@ -18,7 +18,6 @@ extern uint8_t KeyNum;
 extern int8_t Speed;
 extern float Angle;
 extern uint8_t block; 	//判断物块是否被抓取，未抓取置0，抓取置1
-extern uint8_t road;   //判断在第几路段
 extern uint8_t stop;
 extern int test;
 extern int Vplace;     //视觉确定位置(1~6)，收到有效视觉帧后更新
@@ -30,6 +29,8 @@ typedef struct {
     uint8_t r2_entry_reverse_done;
     uint8_t r5_has_valid_echo;
 } MissionContext;
+
+uint8_t road = 1;
 
 /* 保留原单轮生命周期：首次进入后记录，真正的新一轮仍从复位开始。 */
 static MissionContext s_mission;

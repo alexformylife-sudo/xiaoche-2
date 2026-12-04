@@ -147,8 +147,6 @@ float Angle;		//定义舵机角度
 
 uint8_t block = 0; 	//判断物块是否被抓取，未抓取置0，抓取置1
 
-uint8_t road = 1;   //判断在第几路段
-
 uint8_t stop = 1;   // 诊断：非 MOTOR_STOP_NONE 时停止；终态只有复位开新轮
 
 int test=0;

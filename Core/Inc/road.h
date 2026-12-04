@@ -8,6 +8,11 @@
 #ifndef INC_ROAD_H_
 #define INC_ROAD_H_
 
+#include <stdint.h>
+
+/* 保留可读写的旧符号；生产赛段推进只在 road.c 内写入。 */
+extern uint8_t road;
+
 void road_1(void);
 void road_2(void);
 void road_3(void);
@@ -15,7 +20,6 @@ void road_4(void);
 void road_5(void);
 void road_6(void);
 void road_7(void);
-#include <stdint.h>
 
 extern volatile uint8_t g_placement_used_fallback;
 
