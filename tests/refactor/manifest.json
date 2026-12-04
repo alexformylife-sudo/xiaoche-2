@@ -1,0 +1,199 @@
+{
+  "firmware_base": "d9bde813ab30aa8149fa8e13c30a779a24517762",
+  "fixtures": {
+    "r7.py": {
+      "source": "VER p2g2/async-finish.py",
+      "source_sha256": "7180c3b8e98efe55f0260ca3396bcb452120bff8e22a643f5d734281956dab18"
+    },
+    "r7_g1_template.py": {
+      "source": "VER p2g1/golden.py",
+      "source_sha256": "ce6550515389596c93a340461628c3e4f5b0a295f5ccff16c64b023c3305631e"
+    },
+    "placement_full.py": {
+      "source": "VER p2f1/golden.py",
+      "source_sha256": "f3a0290afcad9da625625e7e6376bbbd9b8c4fdf003195e1f2f577d6e5bd13fa"
+    },
+    "r2_confirm.py": {
+      "source": "VER p2e2/async-confirm.py",
+      "source_sha256": "dd8abbd3e16025f30289055064d681b05342b7ef944d05f92005afb449be7177"
+    },
+    "pickup_retained.py": {
+      "source": "VER p2e2/retained-grip.py",
+      "source_sha256": "d8dfee8d778fd96634911316bb6f44f41f22c449e7925c5d58619f34167a38f1"
+    },
+    "pickup_template.py": {
+      "source": "VER p2d2/async-grip.py",
+      "source_sha256": "1c29136b5d95f532055657a27c8ace098205655492d8b90f6319b990e1554f31"
+    },
+    "r3_main.py": {
+      "source": "VER p2c/main-order.py",
+      "source_sha256": "3c2eeb6cc879efe739736ed8aa5a93a90aef5a9c503c113a13a191492a968bdd"
+    },
+    "r2_stage_guard.py": {
+      "source": "VER p2b/r2-stage-guard.py",
+      "source_sha256": "7a8c73d14c91f1ace01df284b7837b7743ac4c108b108a407a4ae5eecd6d8be4"
+    },
+    "reverse_stops.py": {
+      "source": "VER p2a/main-order.py",
+      "source_sha256": "7a738b99dbd40eb7e374c46394f15ee4acd465eef78b05764fddad7fb8ee6010"
+    },
+    "main_legacy.py": {
+      "source": "VER p1b2/main.py",
+      "source_sha256": "2b467ba26fc0b6bbb064eb2b5ff09265b91920d89db6a086d645079cde8059eb"
+    },
+    "ir/run.sh": {
+      "source": "VER p1a/run.sh",
+      "source_sha256": "6ee8ba8ca1f90613109399f8fe8d100f2d386ad1105742718d96f29919a4e30a"
+    },
+    "ir/trace.c": {
+      "source": "VER p1a/trace.c",
+      "source_sha256": "6dd625211f23b26af9ffbafd50bae76e7133451fc9648e9eb03b905b7d324158"
+    },
+    "motor/run.sh": {
+      "source": "VER p1c1/run.sh",
+      "source_sha256": "b9861f65e944b61d243d8c056e1707d5687582acb897801f1d221de1fdc2eec2"
+    },
+    "motor/pair.c": {
+      "source": "VER p1c1/pair.c",
+      "source_sha256": "52e4e38cb2b5796a07f2c7f0233b277f02c9d84a9ebc7ce74a572b2fa275a726"
+    },
+    "placement/run.sh": {
+      "source": "VER p2c/run.sh",
+      "source_sha256": "9e9a8b25b1199affbacd766f9cfc6df4fb8d97a20e194d1885c22c832b4ff5a0"
+    },
+    "placement/roads.c": {
+      "source": "VER p2c/roads.c",
+      "source_sha256": "245d7a9789db36b39f6b9e2168fe51fda3eef56bde008295c107e87e92453619"
+    },
+    "routes/run.sh": {
+      "source": "VER p2c/route-projection/run.sh",
+      "source_sha256": "2fd129f995361d4076fe057f1098118861cbdf99cdf8449ddb601544f2829698"
+    },
+    "routes/roads.c": {
+      "source": "VER p2c/route-projection/roads.c",
+      "source_sha256": "245d7a9789db36b39f6b9e2168fe51fda3eef56bde008295c107e87e92453619"
+    }
+  },
+  "suites": {
+    "r7": {
+      "fixture": "r7.py",
+      "language": "python",
+      "mode": "normal",
+      "trace": "VER p2g2/remote.txt",
+      "sha256": "f3488511f7c740e681d4c2f97bdd375765812fbaf2e3f233373e3a2af352e9e6",
+      "rows": 318,
+      "cases": 34,
+      "assertions": 192
+    },
+    "r2-confirm": {
+      "fixture": "r2_confirm.py",
+      "language": "python",
+      "mode": "normal",
+      "trace": "VER p2g2/remote-e2.txt",
+      "sha256": "cfb449fc4790b86782d915c48ff414bc559e7fc117ae05ae1a25148108ec7c08",
+      "rows": 498,
+      "cases": 28,
+      "assertions": 322
+    },
+    "pickup": {
+      "fixture": "pickup_retained.py",
+      "language": "python",
+      "mode": "normal",
+      "trace": "VER p2g2/remote-d2.txt",
+      "sha256": "20b778c4287bf03b1eb0f0b6324fe265bbcf71f1629bfaeca9e80dafed886312",
+      "rows": 709,
+      "cases": 29,
+      "assertions": 414
+    },
+    "placement-full": {
+      "fixture": "placement_full.py",
+      "language": "python",
+      "mode": "normal",
+      "trace": "VER p2g2/remote-f1.txt",
+      "sha256": "b4376f3add08e17a858b6fd7c255f7a0423405e1a6fb4615f8e85883ed943ccf",
+      "rows": 61699,
+      "cases": 27,
+      "assertions": 60818
+    },
+    "ordered-motor": {
+      "fixture": "motor/run.sh",
+      "language": "bash",
+      "mode": "candidate",
+      "trace": "VER p2g2/remote-reg-pair.txt",
+      "sha256": "ccc8c22b7459a1bd08526e18eb103a7c5d05a148042a91072c29017559671a96",
+      "rows": 140,
+      "cases": null,
+      "assertions": null
+    },
+    "line-follower": {
+      "fixture": "ir/run.sh",
+      "language": "bash",
+      "mode": "plain",
+      "trace": "VER p2g2/remote-reg-ir.txt",
+      "sha256": "e239f394a6fd78b0a277ade4ccf87dc5467eda42ad128a569bd70da3f8bc3043",
+      "rows": 32819,
+      "cases": null,
+      "assertions": null
+    },
+    "boot-main": {
+      "fixture": "main_legacy.py",
+      "language": "python",
+      "mode": "clock",
+      "trace": "VER p2g2/remote-reg-legacy-main.txt",
+      "sha256": "a4247aba899c8ce536ae6359bd5945b8097dede7c2e2c6aebabfb5bf3e187703",
+      "rows": 43,
+      "cases": 7,
+      "assertions": 36
+    },
+    "r3-main": {
+      "fixture": "r3_main.py",
+      "language": "python",
+      "mode": "clock-candidate",
+      "trace": "VER p2g2/remote-reg-r3.txt",
+      "sha256": "5bd6020018b39804aca7c42fc4e25317fa0ef330ba1ee0e490c90f0cedf46137",
+      "rows": 507,
+      "cases": 17,
+      "assertions": 160
+    },
+    "placement-profiles": {
+      "fixture": "placement/run.sh",
+      "language": "bash",
+      "mode": "clock-projected",
+      "trace": "VER p2g2/remote-reg-placement.txt",
+      "sha256": "6bcaaef04a91eb198d505bbaff432811c332acb65f50e7206a508f19af70aaf7",
+      "rows": 93,
+      "cases": 26,
+      "assertions": null
+    },
+    "route-retained": {
+      "fixture": "routes/run.sh",
+      "language": "bash",
+      "mode": "clock-projected",
+      "trace": "VER p2g2/remote-reg-route.txt",
+      "sha256": "2d1e9026a7c321d40b539b77d60f5ce62982e87e96dfed62972e93be69c81381",
+      "rows": 54,
+      "cases": 11,
+      "assertions": null
+    },
+    "reverse-stops": {
+      "fixture": "reverse_stops.py",
+      "language": "python",
+      "mode": "clock-candidate",
+      "trace": "VER p2g2/remote-reg-reverse-stops.txt",
+      "sha256": "3c23a0d104b56126015e1a3ae1f95a40b2c823a5cd52b81b85532088c1767944",
+      "rows": 87,
+      "cases": 5,
+      "assertions": 43
+    },
+    "r2-stage-guard": {
+      "fixture": "r2_stage_guard.py",
+      "language": "python",
+      "mode": "clock-candidate",
+      "trace": "VER p2g2/remote-reg-r2-guard.txt",
+      "sha256": "e0e40a79f4c5f205a07f6cb7560bd12d4d5f850f52cad19e4804590940130ab7",
+      "rows": 11,
+      "cases": 1,
+      "assertions": 6
+    }
+  }
+}
