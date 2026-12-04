@@ -1,4 +1,4 @@
-name: Isolated Cortex-M3 P1-D link check
+name: Isolated Cortex-M3 P2-A link check
 on:
   push:
     branches: [ci/xiaoche2-arm-p0]
@@ -15,14 +15,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y             'gcc-arm-none-eabi=15:13.2.rel1-2'             'libnewlib-arm-none-eabi=4.4.0.20231231-2'             'libnewlib-dev=4.4.0.20231231-2'             'binutils-arm-none-eabi=2.42-1ubuntu1+23'
           dpkg-query -W gcc-arm-none-eabi libnewlib-arm-none-eabi libnewlib-dev binutils-arm-none-eabi
-      - name: Build the immutable P1-D firmware checkpoint
+      - name: Build the immutable P2-A firmware checkpoint
         shell: bash
         run: |
           git clone --no-checkout https://github.com/alexformylife-sudo/xiaoche-2.git "$RUNNER_TEMP/xiaoche-source"
           cd "$RUNNER_TEMP/xiaoche-source"
           git show "$GITHUB_SHA:engineering/compile-full-arm.sh" > "$RUNNER_TEMP/compile-full-arm.sh"
-          echo "91b2bd394c44d976dd2274e04c236473f795657abddf2affbc751805447cfb08  $RUNNER_TEMP/compile-full-arm.sh" | sha256sum -c -
-          git checkout --detach 20009723c7459f4b1ccee3cf80573932a0b6dc07
-          test "$(git rev-parse HEAD^{tree})" = 1b97a10e74c6c6129a8e6d5d148b4b16150dfe4c
+          echo "42b7c6e8fc2e28877e7bd1ad487ffc38ad627bed85a6d297af9fbc2f05c304e4  $RUNNER_TEMP/compile-full-arm.sh" | sha256sum -c -
+          git checkout --detach c301b53292d546e4b86f2395bde2d08a8f96f970
+          test "$(git rev-parse HEAD^{tree})" = 81aa19d69eb8fc994ce32acaf2292d981ee6922f
           bash "$RUNNER_TEMP/compile-full-arm.sh" "$PWD" "$RUNNER_TEMP/xiaoche-arm"
           sha256sum "$RUNNER_TEMP/xiaoche-arm/firmware.map"
