@@ -92,6 +92,43 @@ void road_2(void)
     }
 }
 
+typedef struct {
+    int8_t entry_left_pwm;
+    uint32_t entry_turn_ms;
+    uint32_t approach_ms;
+    uint32_t post_release_forward_ms;
+    uint32_t return_turn_ms;
+} PlacementProfile;
+
+/* 按圈位 1–6 排列。圈 4 的回转时间刻意独立保留。 */
+static const PlacementProfile k_placement_profiles[] = {
+    /* 左轮入圈 PWM，入圈转向、接近、释放后直行、回转 (ms) */
+    { -15, 300U, 300U, 300U, 300U },
+    { -15, 150U, 300U, 300U, 150U },
+    { -15,  50U, 150U, 150U,  50U },
+    {  15, 400U, 150U, 150U, 300U },
+    {  15, 200U, 150U, 150U, 200U },
+    {  15, 100U, 150U, 150U, 100U },
+};
+
+static void road3_run_placement(const PlacementProfile *profile)
+{
+    const int8_t entry_left_pwm = profile->entry_left_pwm;
+    const int8_t entry_right_pwm = (int8_t)-entry_left_pwm;
+    Motor_SetSpeed1(entry_left_pwm);
+    Motor_SetSpeed2(entry_right_pwm);
+    Delay_ms(profile->entry_turn_ms);
+    Motor_ApplyPair(15, 15);
+    Delay_ms(profile->approach_ms);
+    block_release();
+    Delay_ms(720);
+    Motor_ApplyPair(15, 15);
+    Delay_ms(profile->post_release_forward_ms);
+    Motor_SetSpeed1(entry_right_pwm);
+    Motor_SetSpeed2(entry_left_pwm);
+    Delay_ms(profile->return_turn_ms);
+}
+
 //路段三 放置物块
 void road_3(void)
 {
@@ -125,96 +162,7 @@ void road_3(void)
 				target = Vplace;
 				g_placement_used_fallback = (target < 1 || target > 6);
 				if (g_placement_used_fallback != 0U) target = 3;
-				if (target == 1)
-				{
-					Motor_SetSpeed1(-15);
-					Motor_SetSpeed2(15);
-					Delay_ms(300);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(300);
-					block_release();
-					Delay_ms(720);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(300);
-					Motor_SetSpeed1(15);
-					Motor_SetSpeed2(-15);
-					Delay_ms(300);
-				}
-				if (target == 2)
-				{
-					Motor_SetSpeed1(-15);
-					Motor_SetSpeed2(15);
-					Delay_ms(150);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(300);
-					block_release();
-					Delay_ms(720);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(300);
-					Motor_SetSpeed1(15);
-					Motor_SetSpeed2(-15);
-					Delay_ms(150);
-				}
-				if (target == 3)
-				{
-					Motor_SetSpeed1(-15);
-					Motor_SetSpeed2(15);
-					Delay_ms(50);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(150);
-					block_release();
-					Delay_ms(720);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(150);
-					Motor_SetSpeed1(15);
-					Motor_SetSpeed2(-15);
-					Delay_ms(50);
-				}
-				if (target == 4)
-				{
-					Motor_SetSpeed1(15);
-					Motor_SetSpeed2(-15);
-					Delay_ms(400);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(150);
-					block_release();
-					Delay_ms(720);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(150);
-					Motor_SetSpeed1(-15);
-					Motor_SetSpeed2(15);
-					Delay_ms(300);
-				}
-				if (target == 5)
-				{
-					Motor_SetSpeed1(15);
-					Motor_SetSpeed2(-15);
-					Delay_ms(200);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(150);
-					block_release();
-					Delay_ms(720);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(150);
-					Motor_SetSpeed1(-15);
-					Motor_SetSpeed2(15);
-					Delay_ms(200);
-				}
-				if (target == 6)
-				{
-					Motor_SetSpeed1(15);
-					Motor_SetSpeed2(-15);
-					Delay_ms(100);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(150);
-					block_release();
-					Delay_ms(720);
-					Motor_ApplyPair(15, 15);
-					Delay_ms(150);
-					Motor_SetSpeed1(-15);
-					Motor_SetSpeed2(15);
-					Delay_ms(100);
-				}
+				road3_run_placement(&k_placement_profiles[target - 1]);
 
 			}
 			else
