@@ -78,81 +78,108 @@ uint8_t Mid_Irtracking_Get0(void)
 {
 	return Track_Get(GPIOA, GPIO_PIN_4);
 }
-void running(void)//基础运动：加权偏差 + 保底给速度
+
+enum {
+    LINE_NORMAL_BASE_PWM = 17,
+    LINE_SLOW_BASE_PWM = 15,
+    LINE_MAX_ERROR = 6,
+    LINE_PWM_PER_ERROR = 6,
+    LINE_MAX_PWM = 100
+};
+
+static int16_t clamp_symmetric(int16_t value, int16_t limit)
 {
-	int16_t err_sum = 0;   /* 偏差累加：左探头为负、右探头为正 */
-	uint8_t  cnt = 0;      /* 压线探头数量 */
-	int16_t  left, right;
-	int16_t  base = 17;
-
-	/* 先读一次七路探头，避免多次读取期间状态抖动 */
-	uint8_t l3 = Left_Irtracking_Get3();
-	uint8_t l2 = Left_Irtracking_Get2();
-	uint8_t l1 = Left_Irtracking_Get1();
-	uint8_t mid = Mid_Irtracking_Get0();
-	uint8_t r1 = Right_Irtracking_Get1();
-	uint8_t r2 = Right_Irtracking_Get2();
-	uint8_t r3 = Right_Irtracking_Get3();
-
-	/* 扫到全白(出轨)：延时确认后倒车；第六段超声波区继续直行 */
-	if(l3 == 1 && l2 == 1 && l1 == 1 && mid == 1 && r1 == 1 && r2 == 1 && r3 == 1)
-	{
-		/* 2026-11-28：200ms→400ms，熬过急弯瞬间的全白丢线，避免弯中误倒车 */
-		Delay_ms(400);
-		if(Left_Irtracking_Get3() == 1 && Left_Irtracking_Get2() == 1 && Left_Irtracking_Get1() == 1 &&
-		   Mid_Irtracking_Get0() == 1 && Right_Irtracking_Get1() == 1 && Right_Irtracking_Get2() == 1 &&
-		   Right_Irtracking_Get3() == 1)
-		{
-			if(road == 5)
-			{
-				Motor_SetSpeed1(10);
-				Motor_SetSpeed2(10);
-			}
-			else
-			{
-				/* 2026-11-28：倒车 100ms→50ms，减少弯中倒车把车甩出赛道 */
-				Motor_SetSpeed1(-10);
-				Motor_SetSpeed2(-10);
-				Delay_ms(50);
-			}
-		}
-		return;
-	}
-
-	/* 加权偏差：只有压线(=0)的探头参与，中间探头权重为0 */
-	if(l3 == 0) { err_sum -= 3; cnt++; }
-	if(l2 == 0) { err_sum -= 2; cnt++; }
-	if(l1 == 0) { err_sum -= 1; cnt++; }
-	if(mid == 0) { cnt++; }
-	if(r1 == 0) { err_sum += 1; cnt++; }
-	if(r2 == 0) { err_sum += 2; cnt++; }
-	if(r3 == 0) { err_sum += 3; cnt++; }
-
-	/* 保底：只要看到黑线(cnt>0)就给速度，不再要求"四路全白" */
-	if(cnt > 0)
-	{
-		int16_t err = err_sum;
-		/* 2026-11-28：限幅 ±4→±6，保留外侧三路满偏的区分度，改善大角度弯转向 */
-		if(err > 6)  err = 6;    /* 限幅，避免多路压线时修正过猛 */
-		if(err < -6) err = -6;
-
-		if(road == 2 || road == 3 || road == 5) base = 15;
-
-		/* err<0 黑线在左 → 右轮快，左转追线；err>0 黑线在右 → 左轮快，右转追线 */
-		/* 2026-11-28：修正系数 5→8，满偏时一正一反，急弯能掰过来 */
-		left  = base + err * 6;
-		right = base - err * 6;
-
-		if(left  > 100) left  = 100;
-		if(left  < -100) left = -100;
-		if(right > 100) right = 100;
-		if(right < -100) right = -100;
-
-		Motor_SetSpeed1((int8_t)left);
-		Motor_SetSpeed2((int8_t)right);
-	}
-	/* cnt==0 且非全白：理论上不会发生，保持上次速度 */
+    if (value > limit) return limit;
+    if (value < -limit) return -limit;
+    return value;
 }
+
+LineFollowerProfile LineFollower_ProfileForRoad(uint8_t road_id)
+{
+    return (road_id == 2U || road_id == 3U || road_id == 5U)
+        ? LINE_FOLLOW_PROFILE_SLOW : LINE_FOLLOW_PROFILE_NORMAL;
+}
+
+LineFollowerCommand LineFollower_Update(const IrTrackSnapshot *snapshot,
+                                        LineFollowerProfile profile)
+{
+    LineFollowerCommand command = {0};
+    const uint8_t l3_on = snapshot->l3 == 0U;
+    const uint8_t l2_on = snapshot->l2 == 0U;
+    const uint8_t l1_on = snapshot->l1 == 0U;
+    const uint8_t mid_on = snapshot->mid == 0U;
+    const uint8_t r1_on = snapshot->r1 == 0U;
+    const uint8_t r2_on = snapshot->r2 == 0U;
+    const uint8_t r3_on = snapshot->r3 == 0U;
+    if (!(l3_on || l2_on || l1_on || mid_on || r1_on || r2_on || r3_on)) {
+        return command;
+    }
+
+    const int16_t weighted_error = -3 * l3_on - 2 * l2_on - l1_on
+                                     + r1_on + 2 * r2_on + 3 * r3_on;
+    const int16_t correction_pwm = clamp_symmetric(weighted_error, LINE_MAX_ERROR)
+                                  * LINE_PWM_PER_ERROR;
+    const int16_t base_pwm = (profile == LINE_FOLLOW_PROFILE_SLOW)
+        ? LINE_SLOW_BASE_PWM : LINE_NORMAL_BASE_PWM;
+
+    /* 左侧压线为负偏差：左轮慢、右轮快，向左找线。 */
+    command.left_pwm = (int8_t)clamp_symmetric(base_pwm + correction_pwm, LINE_MAX_PWM);
+    command.right_pwm = (int8_t)clamp_symmetric(base_pwm - correction_pwm, LINE_MAX_PWM);
+    command.valid = 1U;
+    return command;
+}
+
+static IrTrackSnapshot Irtracking_ReadSnapshot(void)
+{
+    IrTrackSnapshot sample;
+    /* 逐句取样，保留原始的实际读脚顺序。 */
+    sample.l3 = Left_Irtracking_Get3();
+    sample.l2 = Left_Irtracking_Get2();
+    sample.l1 = Left_Irtracking_Get1();
+    sample.mid = Mid_Irtracking_Get0();
+    sample.r1 = Right_Irtracking_Get1();
+    sample.r2 = Right_Irtracking_Get2();
+    sample.r3 = Right_Irtracking_Get3();
+    return sample;
+}
+
+void running(void)
+{
+    const IrTrackSnapshot sample = Irtracking_ReadSnapshot();
+
+    /* 丢线策略还留在硬件适配层，因为它会等待、重采样并写电机。 */
+    if(sample.l3 == 1 && sample.l2 == 1 && sample.l1 == 1 && sample.mid == 1 &&
+       sample.r1 == 1 && sample.r2 == 1 && sample.r3 == 1)
+    {
+        /* 避免把急弯中短暂失线当成必须倒车。 */
+        Delay_ms(400);
+        if(Left_Irtracking_Get3() == 1 && Left_Irtracking_Get2() == 1 && Left_Irtracking_Get1() == 1 &&
+           Mid_Irtracking_Get0() == 1 && Right_Irtracking_Get1() == 1 && Right_Irtracking_Get2() == 1 &&
+           Right_Irtracking_Get3() == 1)
+        {
+            if(road == 5)
+            {
+                Motor_SetSpeed1(10);
+                Motor_SetSpeed2(10);
+            }
+            else
+            {
+                Motor_SetSpeed1(-10);
+                Motor_SetSpeed2(-10);
+                Delay_ms(50);
+            }
+        }
+        return;
+    }
+
+    const LineFollowerCommand command = LineFollower_Update(
+        &sample, LineFollower_ProfileForRoad(road));
+    if (command.valid != 0U) {
+        Motor_SetSpeed1(command.left_pwm);
+        Motor_SetSpeed2(command.right_pwm);
+    }
+}
+
 /*
  * Irtracking.c
  *
