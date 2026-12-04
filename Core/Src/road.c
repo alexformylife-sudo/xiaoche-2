@@ -25,8 +25,10 @@ extern int Vplace;     //视觉确定位置(1~6)，收到有效视觉帧后更�
 
 typedef struct {
     uint32_t r1_entered_at_ms;
+    uint32_t r2_reverse_started_at_ms;
     uint8_t r1_entry_recorded;
-    uint8_t r2_entry_reverse_done;
+    uint8_t r2_entry_reverse_consumed;
+    uint8_t r2_entry_reverse_pending;
     uint8_t r5_has_valid_echo;
 } MissionContext;
 
@@ -66,15 +68,37 @@ void road_1(void)
     }
 }
 
+#define R2_ENTRY_REVERSE_MS 1000U
+
+uint8_t Road_R2ReversePending(void)
+{
+    return s_mission.r2_entry_reverse_pending;
+}
+
+void Road_CancelR2Reverse(void)
+{
+    /* 停止后只清等待，不重新开放本轮的一次性倒车。 */
+    s_mission.r2_entry_reverse_pending = 0U;
+}
+
 // 第二段：进入时倒车一次。两次姿态判断失败都只继续寻找。
 void road_2(void)
 {
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
-    if (s_mission.r2_entry_reverse_done == 0U) {
-        s_mission.r2_entry_reverse_done = 1U;
+    if (s_mission.r2_entry_reverse_consumed == 0U) {
+        s_mission.r2_entry_reverse_consumed = 1U;
         Motor_SetSpeed1(-10);
         Motor_SetSpeed2(-10);
-        Delay_ms(1000);
+        /* 保留原等待起点的急停检查，不在触发当轮进入拾取检测。 */
+        if (Motor_PollOperatorStop() != 0U) return;
+        s_mission.r2_reverse_started_at_ms = HAL_GetTick();
+        s_mission.r2_entry_reverse_pending = 1U;
+        return;
+    }
+    if (s_mission.r2_entry_reverse_pending != 0U) {
+        if ((uint32_t)(HAL_GetTick() - s_mission.r2_reverse_started_at_ms)
+            < R2_ENTRY_REVERSE_MS) return;
+        s_mission.r2_entry_reverse_pending = 0U;
     }
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
     running();

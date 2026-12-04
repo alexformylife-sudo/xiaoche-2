@@ -15,6 +15,8 @@ extern uint8_t road;
 
 void road_1(void);
 void road_2(void);
+uint8_t Road_R2ReversePending(void);
+void Road_CancelR2Reverse(void);
 void road_3(void);
 void road_4(void);
 void road_5(void);

@@ -329,6 +329,7 @@ int main(void)
       if (stop != 0U)
       {
           Motor_Stop();
+          Road_CancelR2Reverse();
           continue;
       }
 
@@ -340,6 +341,13 @@ int main(void)
 	  Motor_SetSpeed2(-15);    /* 右轮反转 → 原地右转 */
 	  continue;
 #endif
+
+      /* 倒车等待期间仅推进该动作，保留到期当轮先拾取检测、下轮才恢复通信/显示。 */
+      if (Road_R2ReversePending() != 0U)
+      {
+          road_2();
+          continue;
+      }
 
 	  g_flow = 4;                       /* 诊断：stop=0 已放行 */
 
