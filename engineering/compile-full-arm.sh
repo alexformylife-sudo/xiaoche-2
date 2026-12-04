@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-expected=937785f5ef96411c9895844e4c9447c3a3814524
+expected=20009723c7459f4b1ccee3cf80573932a0b6dc07
 repo=$(cd "${1:?clean checkout path required}" && pwd -P)
 out=$(realpath -m "${2:?fresh out-of-tree output path required}")
 [[ "$out" != "$repo" && "$out" != "$repo/"* && ! -e "$out" ]]
