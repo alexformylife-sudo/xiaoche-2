@@ -27,6 +27,9 @@ MotorStopReason Motor_GetStopReason(void);
 uint8_t Motor_PollOperatorStop(void);
 void Motor_SetSpeed1(int8_t Speed);
 void Motor_SetSpeed2(int8_t Speed);
+
+/* 左后右顺序发布；两个单轮保护仍各自执行。该接口不是原子写入。 */
+void Motor_ApplyPair(int8_t left_pwm, int8_t right_pwm);
 void Motor_Stop(void);
 
 /* 两轮最新速度，供 OLED 显示 */

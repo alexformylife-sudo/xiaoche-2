@@ -151,6 +151,12 @@ void Motor_SetSpeed2(int8_t Speed)
 	}
 }
 
+void Motor_ApplyPair(int8_t left_pwm, int8_t right_pwm)
+{
+    Motor_SetSpeed1(left_pwm);
+    Motor_SetSpeed2(right_pwm);
+}
+
 /**
   * @brief  两电机停止（PWM归零）
   */

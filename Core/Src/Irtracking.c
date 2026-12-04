@@ -175,8 +175,7 @@ void running(void)
     const LineFollowerCommand command = LineFollower_Update(
         &sample, LineFollower_ProfileForRoad(road));
     if (command.valid != 0U) {
-        Motor_SetSpeed1(command.left_pwm);
-        Motor_SetSpeed2(command.right_pwm);
+        Motor_ApplyPair(command.left_pwm, command.right_pwm);
     }
 }
 
