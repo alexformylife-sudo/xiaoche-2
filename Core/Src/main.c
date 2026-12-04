@@ -330,6 +330,7 @@ int main(void)
       {
           Motor_Stop();
           Road_CancelR2Reverse();
+          Road_CancelR2Pickup();
           Road_CancelR3Cross();
           continue;
       }
@@ -344,7 +345,7 @@ int main(void)
 #endif
 
       /* 等待到期当轮优先执行传感器复检，下轮才恢复通信和显示。 */
-      if (road == 2U && Road_R2ReversePending() != 0U)
+      if (road == 2U && (Road_R2ReversePending() != 0U || Road_R2PickupPending() != 0U))
       {
           road_2();
           continue;

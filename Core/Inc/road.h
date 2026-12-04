@@ -17,6 +17,8 @@ void road_1(void);
 void road_2(void);
 uint8_t Road_R2ReversePending(void);
 void Road_CancelR2Reverse(void);
+uint8_t Road_R2PickupPending(void);
+void Road_CancelR2Pickup(void);
 void road_3(void);
 uint8_t Road_R3CrossPending(void);
 void Road_CancelR3Cross(void);

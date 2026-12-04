@@ -28,7 +28,17 @@ void Servo_Init(void);
 void Servo_SetAngle1(float Angle);
 void Servo_SetAngle2(float Angle);
 
-/* 物块夹取/释放（实现在 Servo.c，操作 main.c 中的 block 标志） */
+typedef enum {
+    SERVO_PICKUP_RUNNING,
+    SERVO_PICKUP_SEQUENCE_DONE,
+    SERVO_PICKUP_CANCELLED
+} ServoPickupResult;
+
+ServoPickupResult Servo_PickupStart(void);
+ServoPickupResult Servo_PickupTick(void);
+ServoPickupResult Servo_PickupCancel(void);
+
+/* 保留同步夹取入口；正式赛程使用上面的分步接口。 */
 void block_get(void);
 void block_release(void);
 

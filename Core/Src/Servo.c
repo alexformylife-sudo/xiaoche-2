@@ -35,19 +35,103 @@ void Servo_SetAngle2(float Angle)
 
 
 
+enum {
+    PICKUP_WHEELS_STOPPED_MS = 500U,
+    PICKUP_LIFT_AT_100_MS = 1000U,
+    PICKUP_GRIP_AT_64_MS = 1500U,
+    PICKUP_LIFT_AT_30_MS = 1300U
+};
+
+static const float k_pickup_lift_first_deg = 100.0f;
+static const float k_pickup_grip_deg = 64.0f;
+static const float k_pickup_lift_second_deg = 30.0f;
+
+typedef enum {
+    PICKUP_IDLE,
+    PICKUP_WAIT_WHEELS_STOPPED,
+    PICKUP_WAIT_FIRST_LIFT,
+    PICKUP_WAIT_FIRST_GRIP,
+    PICKUP_WAIT_SECOND_LIFT
+} PickupPhase;
+
+static PickupPhase s_pickup_phase;
+static uint32_t s_pickup_hold_started_ms;
+
+ServoPickupResult Servo_PickupCancel(void)
+{
+    /* Leave the servos holding the last commanded position. */
+    s_pickup_phase = PICKUP_IDLE;
+    return SERVO_PICKUP_CANCELLED;
+}
+
+static ServoPickupResult pickup_begin_hold(PickupPhase phase)
+{
+    if (Motor_PollOperatorStop() != 0U ||
+        Motor_GetStopReason() != MOTOR_STOP_NONE) return Servo_PickupCancel();
+    /* A late tick never shortens the next hold. */
+    s_pickup_hold_started_ms = HAL_GetTick();
+    s_pickup_phase = phase;
+    return SERVO_PICKUP_RUNNING;
+}
+
+ServoPickupResult Servo_PickupStart(void)
+{
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return Servo_PickupCancel();
+    if (s_pickup_phase != PICKUP_IDLE) return SERVO_PICKUP_RUNNING;
+    Motor_SetSpeed1(0);
+    Motor_SetSpeed2(0);
+    return pickup_begin_hold(PICKUP_WAIT_WHEELS_STOPPED);
+}
+
+ServoPickupResult Servo_PickupTick(void)
+{
+    uint32_t hold_ms;
+    if (Motor_GetStopReason() != MOTOR_STOP_NONE) return Servo_PickupCancel();
+    switch (s_pickup_phase) {
+    case PICKUP_WAIT_WHEELS_STOPPED: hold_ms = PICKUP_WHEELS_STOPPED_MS; break;
+    case PICKUP_WAIT_FIRST_LIFT: hold_ms = PICKUP_LIFT_AT_100_MS; break;
+    case PICKUP_WAIT_FIRST_GRIP: hold_ms = PICKUP_GRIP_AT_64_MS; break;
+    case PICKUP_WAIT_SECOND_LIFT: hold_ms = PICKUP_LIFT_AT_30_MS; break;
+    default: return SERVO_PICKUP_CANCELLED;
+    }
+    if ((uint32_t)(HAL_GetTick() - s_pickup_hold_started_ms) < hold_ms)
+        return SERVO_PICKUP_RUNNING;
+
+    switch (s_pickup_phase) {
+    case PICKUP_WAIT_WHEELS_STOPPED:
+        Servo_SetAngle1(k_pickup_lift_first_deg);
+        return pickup_begin_hold(PICKUP_WAIT_FIRST_LIFT);
+    case PICKUP_WAIT_FIRST_LIFT:
+        Servo_SetAngle2(k_pickup_grip_deg);
+        return pickup_begin_hold(PICKUP_WAIT_FIRST_GRIP);
+    case PICKUP_WAIT_FIRST_GRIP:
+        Servo_SetAngle1(k_pickup_lift_second_deg);
+        return pickup_begin_hold(PICKUP_WAIT_SECOND_LIFT);
+    case PICKUP_WAIT_SECOND_LIFT:
+        Servo_SetAngle2(k_pickup_grip_deg);
+        if (Motor_PollOperatorStop() != 0U ||
+            Motor_GetStopReason() != MOTOR_STOP_NONE) return Servo_PickupCancel();
+        s_pickup_phase = PICKUP_IDLE;
+        return SERVO_PICKUP_SEQUENCE_DONE;
+    default:
+        return Servo_PickupCancel();
+    }
+}
+
 void block_get(void)//抓取物块
 {
-	Motor_SetSpeed1(0);
-	Motor_SetSpeed2(0);
-	Delay_ms(500);
-	Servo_SetAngle1(100);
-	Delay_ms(1000);
-	Servo_SetAngle2(64);
-	Delay_ms(1500);
-	Servo_SetAngle1(30);
-	Delay_ms(1300);
-	Servo_SetAngle2(64);
-	if (Motor_GetStopReason() == MOTOR_STOP_NONE) block = 1;
+    if (s_pickup_phase != PICKUP_IDLE) return;
+    Motor_SetSpeed1(0);
+    Motor_SetSpeed2(0);
+    Delay_ms(PICKUP_WHEELS_STOPPED_MS);
+    Servo_SetAngle1(k_pickup_lift_first_deg);
+    Delay_ms(PICKUP_LIFT_AT_100_MS);
+    Servo_SetAngle2(k_pickup_grip_deg);
+    Delay_ms(PICKUP_GRIP_AT_64_MS);
+    Servo_SetAngle1(k_pickup_lift_second_deg);
+    Delay_ms(PICKUP_LIFT_AT_30_MS);
+    Servo_SetAngle2(k_pickup_grip_deg);
+    if (Motor_GetStopReason() == MOTOR_STOP_NONE) block = 1;
 }
 
 void block_release(void)//释放物块

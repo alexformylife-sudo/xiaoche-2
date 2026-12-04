@@ -36,6 +36,7 @@ typedef struct {
     uint8_t r1_entry_recorded;
     uint8_t r2_entry_reverse_consumed;
     uint8_t r2_entry_reverse_pending;
+    uint8_t r2_pickup_pending;
     Road3CrossWait r3_cross_wait;
     uint8_t r5_has_valid_echo;
 } MissionContext;
@@ -89,10 +90,41 @@ void Road_CancelR2Reverse(void)
     s_mission.r2_entry_reverse_pending = 0U;
 }
 
+uint8_t Road_R2PickupPending(void)
+{
+    return s_mission.r2_pickup_pending;
+}
+
+void Road_CancelR2Pickup(void)
+{
+    if (s_mission.r2_pickup_pending == 0U) return;
+    s_mission.r2_pickup_pending = 0U;
+    (void)Servo_PickupCancel();
+}
+
+static void road2_tick_pickup(void)
+{
+    const ServoPickupResult result = Servo_PickupTick();
+    if (result == SERVO_PICKUP_RUNNING) return;
+    s_mission.r2_pickup_pending = 0U;
+    if (result != SERVO_PICKUP_SEQUENCE_DONE ||
+        Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    block = 1U;
+    running();
+    Servo_SetAngle2(69);
+    /* A stop after the final handoff command must not advance the route. */
+    if (Motor_PollOperatorStop() == 0U &&
+        Motor_GetStopReason() == MOTOR_STOP_NONE) road = 3;
+}
+
 // 第二段：进入时倒车一次。两次姿态判断失败都只继续寻找。
 void road_2(void)
 {
     if (Motor_GetStopReason() != MOTOR_STOP_NONE) return;
+    if (s_mission.r2_pickup_pending != 0U) {
+        road2_tick_pickup();
+        return;
+    }
     if (s_mission.r2_entry_reverse_consumed == 0U) {
         s_mission.r2_entry_reverse_consumed = 1U;
         Motor_SetSpeed1(-10);
@@ -116,12 +148,7 @@ void road_2(void)
     Delay_ms(100);
     if (Motor_GetStopReason() != MOTOR_STOP_NONE || track_pickup_center() == 0U) return;
 
-    block_get();
-    if (Motor_GetStopReason() == MOTOR_STOP_NONE && block == 1) {
-        running();
-        Servo_SetAngle2(69);
-        if (Motor_GetStopReason() == MOTOR_STOP_NONE) road = 3;
-    }
+    s_mission.r2_pickup_pending = Servo_PickupStart() == SERVO_PICKUP_RUNNING;
 }
 
 typedef struct {
